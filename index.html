@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>어린이 스피드 기록장</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 세로 스크롤바 (카드 내부) */
+        .record-list::-webkit-scrollbar { width: 6px; }
+        .record-list::-webkit-scrollbar-track { background: #f3f4f6; border-radius: 4px; }
+        .record-list::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        .record-list::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+        
+        /* 가로 스크롤바 (전체 학생 목록) */
+        .custom-scrollbar::-webkit-scrollbar { height: 12px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f3f4f6; border-radius: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #4ade80; border-radius: 8px; border: 2px solid #f3f4f6; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #22c55e; }
+        
+        /* 카드 등장 애니메이션 */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeInUp 0.4s ease-out forwards;
+        }
+
+        body { font-family: 'Malgun Gothic', sans-serif; background-color: #f0fdf4; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- 상단 알림 메시지 (Toast) -->
+    <div id="toast" class="fixed top-5 left-1/2 transform -translate-x-1/2 bg-red-500 text-white px-6 py-3 rounded-full shadow-lg z-50 hidden opacity-0 transition-opacity duration-300">
+        <span id="toastMessage">알림 메시지</span>
+    </div>
+
+    <!-- 초기화 확인 모달 창 -->
+    <div id="confirmModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300" id="confirmModalContent">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">모든 기록 초기화</h3>
+            <p class="text-gray-600 mb-6">정말로 모든 학생의 기록을 삭제하시겠습니까?<br>이 작업은 되돌릴 수 없습니다.</p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition font-semibold">취소</button>
+                <button onclick="executeClearRecords()" class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">삭제하기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 개별 학생 이름 수정 모달 -->
+    <div id="editModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300" id="editModalContent">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">이름 수정</h3>
+            <p class="text-gray-600 mb-4 text-sm">새로운 이름을 입력해주세요. 해당 학생의 모든 기록이 새 이름으로 변경됩니다.</p>
+            <input type="text" id="editNameInput" class="w-full px-4 py-2 border-2 border-blue-200 rounded-xl focus:outline-none focus:border-blue-500 transition mb-6" placeholder="새 이름">
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeEditModal()" class="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition font-semibold">취소</button>
+                <button onclick="executeEditName()" class="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition font-semibold">수정하기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 개별 학생 기록 삭제 모달 -->
+    <div id="deleteStudentModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300" id="deleteStudentModalContent">
+            <h3 class="text-xl font-bold text-red-600 mb-2">학생 기록 삭제</h3>
+            <p class="text-gray-600 mb-6 text-sm"><strong id="deleteTargetName" class="text-gray-800"></strong> 학생의 모든 기록을 삭제하시겠습니까?<br>이 작업은 되돌릴 수 없습니다.</p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeDeleteStudentModal()" class="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition font-semibold">취소</button>
+                <button onclick="executeDeleteStudent()" class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">삭제하기</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="w-full max-w-7xl mx-auto flex flex-col items-center">
+        
+        <!-- 1. 기록 입력 영역 -->
+        <div class="bg-white p-6 md:p-8 rounded-3xl shadow-lg w-full max-w-md border-4 border-green-300 mb-8">
+            <h1 class="text-3xl font-extrabold text-center text-green-600 mb-6 tracking-tight">⏱️ 스피드 기록장</h1>
+            
+            <div class="bg-green-50 p-5 rounded-2xl mb-6 border border-green-100">
+                <div class="mb-4">
+                    <label class="block text-gray-700 font-bold mb-2" for="childName">이름</label>
+                    <input type="text" id="childName" placeholder="아이 이름" 
+                           class="w-full px-4 py-2 border-2 border-green-200 rounded-xl focus:outline-none focus:border-green-500 transition">
+                    
+                    <!-- 빠른 이름 입력(칩) 영역 -->
+                    <div id="recentNamesContainer" class="mt-3 hidden">
+                        <p class="text-xs text-gray-500 mb-2 font-semibold">👇 이름표를 눌러서 바로 입력하세요!</p>
+                        <div id="recentNamesList" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+                
+                <div class="mb-5">
+                    <label class="block text-gray-700 font-bold mb-2">기록 (분 : 초)</label>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="minutes" placeholder="00" min="0" max="59"
+                               class="w-1/2 px-4 py-2 border-2 border-green-200 rounded-xl text-center text-xl focus:outline-none focus:border-green-500 transition">
+                        <span class="text-2xl font-bold text-gray-400">:</span>
+                        <input type="number" id="seconds" placeholder="00" min="0" max="59"
+                               class="w-1/2 px-4 py-2 border-2 border-green-200 rounded-xl text-center text-xl focus:outline-none focus:border-green-500 transition">
+                    </div>
+                </div>
+                
+                <button onclick="addRecord()" 
+                        class="w-full bg-green-500 hover:bg-green-600 text-white font-bold text-xl py-3 rounded-xl shadow transition transform hover:scale-105 active:scale-95">
+                    기록 추가하기 ✨
+                </button>
+            </div>
+
+            <div class="text-center">
+                <button onclick="clearAllRecords()" class="text-red-400 hover:text-red-600 text-sm font-semibold underline transition">
+                    모든 기록 초기화
+                </button>
+            </div>
+        </div>
+
+        <!-- 2. 전체 명예의 전당 (학생별 카드 - 가로 스크롤) -->
+        <div class="w-full bg-white p-6 md:p-8 rounded-3xl shadow-lg border-4 border-green-200">
+            <div class="flex flex-col md:flex-row items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                    🌟 학생별 전체 기록
+                </h2>
+                <span class="text-sm bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold mt-2 md:mt-0 animate-pulse">
+                    왼쪽부터 1등! (옆으로 밀어보세요 👉)
+                </span>
+            </div>
+            
+            <div id="studentGrid" class="flex flex-nowrap overflow-x-auto gap-6 pb-6 pt-2 snap-x custom-scrollbar px-2 min-h-[300px]">
+                <!-- 자바스크립트로 카드가 렌더링 됩니다. -->
+            </div>
+            
+            <div id="emptyMessage" class="text-center text-gray-400 py-12 text-lg hidden w-full">
+                아직 등록된 기록이 없습니다.<br>기록을 추가해보세요!
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'kidsTimeRecords';
+        
+        // 상태 관리를 위한 변수 추가
+        let targetOldName = '';
+        let targetDeleteName = '';
+
+        // 1. 공통 기능: 알림창(Toast) 띄우기
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').innerText = message;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.remove('opacity-0'), 10);
+            
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+                setTimeout(() => toast.classList.add('hidden'), 300);
+            }, 2000);
+        }
+
+        // 2. 모달창 제어 (초기화)
+        function clearAllRecords() {
+            const modal = document.getElementById('confirmModal');
+            const modalContent = document.getElementById('confirmModalContent');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+            }, 10);
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            const modalContent = document.getElementById('confirmModalContent');
+            modal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        function executeClearRecords() {
+            localStorage.removeItem(STORAGE_KEY);
+            renderLeaderboard();
+            closeConfirmModal();
+            showToast("모든 기록이 초기화되었습니다.");
+        }
+
+        // --- 이름 수정 모달 로직 추가 ---
+        function openEditModal(oldName) {
+            targetOldName = oldName;
+            document.getElementById('editNameInput').value = oldName;
+            
+            const modal = document.getElementById('editModal');
+            const modalContent = document.getElementById('editModalContent');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+                document.getElementById('editNameInput').focus();
+            }, 10);
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('editModal');
+            const modalContent = document.getElementById('editModalContent');
+            modal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+
+        function executeEditName() {
+            const newName = document.getElementById('editNameInput').value.trim();
+            if (!newName) {
+                showToast("새 이름을 입력해주세요!");
+                return;
+            }
+            if (newName === targetOldName) {
+                closeEditModal();
+                return;
+            }
+
+            let records = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            records.forEach(record => {
+                if (record.name === targetOldName) {
+                    record.name = newName;
+                }
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+            
+            renderLeaderboard();
+            closeEditModal();
+            showToast(`이름이 '${newName}'(으)로 수정되었습니다.`);
+        }
+
+        // --- 개별 학생 삭제 모달 로직 추가 ---
+        function openDeleteStudentModal(name) {
+            targetDeleteName = name;
+            document.getElementById('deleteTargetName').innerText = name;
+            
+            const modal = document.getElementById('deleteStudentModal');
+            const modalContent = document.getElementById('deleteStudentModalContent');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+            }, 10);
+        }
+
+        function closeDeleteStudentModal() {
+            const modal = document.getElementById('deleteStudentModal');
+            const modalContent = document.getElementById('deleteStudentModalContent');
+            modal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+
+        function executeDeleteStudent() {
+            let records = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            // 해당 이름과 일치하지 않는 기록만 남김
+            const filteredRecords = records.filter(record => record.name !== targetDeleteName);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(filteredRecords));
+            
+            renderLeaderboard();
+            closeDeleteStudentModal();
+            showToast(`'${targetDeleteName}' 학생의 기록이 삭제되었습니다.`);
+        }
+
+        // 3. 기록 추가 로직
+        function addRecord() {
+            const nameInput = document.getElementById('childName');
+            const minInput = document.getElementById('minutes');
+            const secInput = document.getElementById('seconds');
+
+            const name = nameInput.value.trim();
+            const min = parseInt(minInput.value) || 0;
+            const sec = parseInt(secInput.value) || 0;
+
+            if (!name) {
+                showToast("이름을 입력해주세요!");
+                nameInput.focus();
+                return;
+            }
+            if (minInput.value === "" && secInput.value === "") {
+                showToast("시간을 입력해주세요!");
+                minInput.focus();
+                return;
+            }
+
+            const totalSeconds = (min * 60) + sec;
+            const formattedTime = String(min).padStart(2, '0') + ":" + String(sec).padStart(2, '0');
+
+            const newRecord = {
+                id: Date.now(),
+                name: name,
+                totalSeconds: totalSeconds,
+                formattedTime: formattedTime
+            };
+
+            let records = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            records.push(newRecord);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+
+            // 입력창 정리 (이름은 지우고 칩을 활용하도록 유도)
+            nameInput.value = '';
+            minInput.value = '';
+            secInput.value = '';
+
+            renderLeaderboard();
+        }
+
+        // 4. 이름표(칩) 업데이트
+        function updateNameChips(records) {
+            const container = document.getElementById('recentNamesContainer');
+            const list = document.getElementById('recentNamesList');
+            
+            const uniqueNames = [...new Set(records.map(r => r.name))].sort();
+            
+            if (uniqueNames.length === 0) {
+                container.classList.add('hidden');
+                return;
+            }
+            
+            container.classList.remove('hidden');
+            list.innerHTML = '';
+            
+            uniqueNames.forEach(name => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'px-3 py-1 bg-white border border-green-300 text-green-700 text-sm font-semibold rounded-full hover:bg-green-500 hover:text-white transition shadow-sm active:scale-95';
+                btn.innerText = name;
+                btn.onclick = () => {
+                    document.getElementById('childName').value = name;
+                    document.getElementById('minutes').focus(); // 이름 누르면 바로 시간입력창으로 이동
+                };
+                list.appendChild(btn);
+            });
+        }
+
+        // 5. 전체 화면 렌더링 (안정성을 위해 매번 초기화 후 새로 그리기)
+        function renderLeaderboard() {
+            const studentGrid = document.getElementById('studentGrid');
+            const emptyMessage = document.getElementById('emptyMessage');
+            
+            let records = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            
+            // 이름 칩 업데이트
+            updateNameChips(records);
+            
+            // 데이터 확인 및 초기화
+            studentGrid.innerHTML = ''; 
+            
+            if (records.length === 0) {
+                emptyMessage.classList.remove('hidden');
+                studentGrid.classList.add('hidden');
+                return;
+            } else {
+                emptyMessage.classList.add('hidden');
+                studentGrid.classList.remove('hidden');
+            }
+
+            // 이름별 그룹화
+            const groupedRecords = {};
+            records.forEach(record => {
+                if (!groupedRecords[record.name]) groupedRecords[record.name] = [];
+                groupedRecords[record.name].push(record);
+            });
+
+            // 학생별 최고 기록 기준으로 정렬 (가장 짧은 기록을 가진 학생이 1번)
+            const studentNames = Object.keys(groupedRecords).sort((a, b) => {
+                const bestA = Math.min(...groupedRecords[a].map(r => r.totalSeconds));
+                const bestB = Math.min(...groupedRecords[b].map(r => r.totalSeconds));
+                if (bestA !== bestB) return bestA - bestB;
+                return a.localeCompare(b);
+            });
+            
+            // 카드 생성
+            studentNames.forEach((name, studentIndex) => {
+                let studentData = groupedRecords[name];
+                
+                // 학생 본인의 기록을 짧은 순으로 정렬
+                studentData.sort((a, b) => {
+                    if (a.totalSeconds !== b.totalSeconds) return a.totalSeconds - b.totalSeconds;
+                    return a.id - b.id;
+                });
+                
+                const bestRecord = studentData[0];
+                const otherRecords = studentData.slice(1);
+                
+                // 순위에 따른 디자인 적용
+                let cardStyle = 'bg-gray-50 border-gray-200';
+                let rankBadge = '';
+                
+                if (studentIndex === 0) { 
+                    cardStyle = 'bg-yellow-50 border-yellow-400 shadow-md'; 
+                    rankBadge = '<span class="bg-yellow-400 text-white text-xs font-bold px-2 py-1 rounded-full ml-2">전체 1위</span>'; 
+                } else if (studentIndex === 1) { 
+                    cardStyle = 'bg-slate-100 border-slate-400 shadow-sm'; 
+                    rankBadge = '<span class="bg-slate-400 text-white text-xs font-bold px-2 py-1 rounded-full ml-2">전체 2위</span>'; 
+                } else if (studentIndex === 2) { 
+                    cardStyle = 'bg-orange-50 border-orange-400 shadow-sm'; 
+                    rankBadge = '<span class="bg-orange-400 text-white text-xs font-bold px-2 py-1 rounded-full ml-2">전체 3위</span>'; 
+                }
+
+                const card = document.createElement('div');
+                // 부드럽게 나타나는 애니메이션(animate-fade-in) 적용
+                card.className = `${cardStyle} rounded-2xl p-5 border-2 flex flex-col h-full min-w-[260px] sm:min-w-[320px] shrink-0 snap-start animate-fade-in`;
+                
+                // 안전한 문자열 처리를 위한 이스케이프
+                const safeName = name.replace(/'/g, "\\'");
+
+                let listHtml = `
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-xl font-bold text-gray-800 flex items-center">
+                            ${name} ${rankBadge}
+                        </h3>
+                        <div class="flex space-x-2">
+                            <button onclick="openEditModal('${safeName}')" class="text-gray-400 hover:text-blue-500 transition p-1" title="이름 수정">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                            </button>
+                            <button onclick="openDeleteStudentModal('${safeName}')" class="text-gray-400 hover:text-red-500 transition p-1" title="기록 삭제">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="bg-white border-2 border-yellow-400 rounded-xl p-3 mb-4 flex justify-between items-center shadow-sm">
+                        <span class="font-bold text-yellow-600 text-sm flex items-center gap-1">👑 최고 기록</span>
+                        <span class="font-mono text-2xl font-bold text-yellow-600">${bestRecord.formattedTime}</span>
+                    </div>
+                `;
+                
+                if (otherRecords.length > 0) {
+                    listHtml += `<ul class="space-y-2 flex-grow max-h-48 overflow-y-auto record-list pr-2">`;
+                    otherRecords.forEach((record, index) => {
+                        let currentRank = index + 2;
+                        let medal = currentRank === 2 ? '🥈' : (currentRank === 3 ? '🥉' : '🔹');
+                        let textStyle = currentRank === 2 ? 'text-gray-800 font-bold' : 'text-gray-600';
+                        listHtml += `
+                            <li class="flex justify-between items-center bg-white px-3 py-2 rounded-lg shadow-sm border border-gray-100 text-sm">
+                                <span class="flex items-center space-x-2">
+                                    <span>${medal}</span>
+                                    <span class="text-gray-500 font-medium">${currentRank}위</span>
+                                </span>
+                                <span class="font-mono text-base ${textStyle}">${record.formattedTime}</span>
+                            </li>
+                        `;
+                    });
+                    listHtml += `</ul>`;
+                } else {
+                    listHtml += `<div class="flex-grow flex items-center justify-center text-gray-400 text-sm py-4 bg-white bg-opacity-50 rounded-xl border border-dashed border-gray-300">다른 기록이 없습니다</div>`;
+                }
+
+                card.innerHTML = listHtml;
+                studentGrid.appendChild(card);
+            });
+        }
+
+        // 페이지 로드 시 실행
+        window.onload = renderLeaderboard;
+    </script>
+</body>
+</html>
